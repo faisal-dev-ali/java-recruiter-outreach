@@ -1,18 +1,16 @@
 package com.faisal.outreach.web;
 
-import java.io.IOException;
-
+import com.faisal.outreach.core.AccessPolicy;
+import com.faisal.outreach.core.Accounts;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import com.faisal.outreach.core.AccessPolicy;
-import com.faisal.outreach.core.Accounts;
+import java.io.IOException;
 
 /**
  * Applies {@link AccessPolicy} to every request, records whose workspace it acts on and adds

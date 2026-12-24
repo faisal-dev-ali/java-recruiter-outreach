@@ -2,11 +2,7 @@ package com.faisal.outreach.core;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
 /** Resumes held in memory, so a new version can be uploaded without a redeploy. */
 public final class ResumeStore {

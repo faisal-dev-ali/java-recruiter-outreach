@@ -1,12 +1,11 @@
 package com.faisal.outreach.web;
 
-import java.util.Map;
-
+import com.faisal.outreach.core.OutreachException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import com.faisal.outreach.core.OutreachException;
+import java.util.Map;
 
 /** Sends user-facing problems back as {"message", "code"}. Anything else is left to Spring. */
 @RestControllerAdvice(assignableTypes = {ApiController.class, AuthController.class, OutreachController.class})

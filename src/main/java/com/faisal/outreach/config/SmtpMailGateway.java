@@ -1,15 +1,13 @@
 package com.faisal.outreach.config;
 
-import java.util.Properties;
-
+import com.faisal.outreach.core.MailGateway;
+import com.faisal.outreach.core.Settings;
 import jakarta.mail.internet.MimeMessage;
-
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
 
-import com.faisal.outreach.core.MailGateway;
-import com.faisal.outreach.core.Settings;
+import java.util.Properties;
 
 /**
  * JavaMail implementation. A sender is built for every call from the current

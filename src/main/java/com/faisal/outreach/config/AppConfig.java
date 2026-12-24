@@ -1,13 +1,6 @@
 package com.faisal.outreach.config;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.net.InetAddress;
-import java.nio.file.Path;
-import java.time.Clock;
-import java.time.DateTimeException;
-import java.time.ZoneId;
-
+import com.faisal.outreach.core.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -17,13 +10,13 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 
-import com.faisal.outreach.core.AccessPolicy;
-import com.faisal.outreach.core.Accounts;
-import com.faisal.outreach.core.MailGateway;
-import com.faisal.outreach.core.OutreachLogService;
-import com.faisal.outreach.core.Requests;
-import com.faisal.outreach.core.Settings;
-import com.faisal.outreach.core.Workspaces;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.DateTimeException;
+import java.time.ZoneId;
 
 /** Turns environment variables into accounts and the owner's starting settings. */
 @Configuration

@@ -1,37 +1,18 @@
 package com.faisal.outreach.web;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
-
+import com.faisal.outreach.core.*;
 import jakarta.servlet.http.HttpServletRequest;
-
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import com.faisal.outreach.core.AiService;
-import com.faisal.outreach.core.BackupService;
-import com.faisal.outreach.core.EmailTemplate;
-import com.faisal.outreach.core.OutreachApi;
-import com.faisal.outreach.core.OutreachService;
-import com.faisal.outreach.core.Requests;
-import com.faisal.outreach.core.ResumeFile;
-import com.faisal.outreach.core.SendQueue;
-import com.faisal.outreach.core.TemplateRenderer;
-import com.faisal.outreach.core.Workspaces;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
 /** JSON API used by the web UI. Each method is a single call into the signed-in user's workspace. */
 @RestController
