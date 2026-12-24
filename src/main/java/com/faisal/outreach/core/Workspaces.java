@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-
 /**
  * Keeps one {@link OutreachApp} per user, created the first time they need it. A request can only
  * ever reach the workspace of the account id the server itself took from the session.
