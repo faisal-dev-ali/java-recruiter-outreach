@@ -33,6 +33,11 @@ public final class SendLedger {
         return new ArrayList<>(sends);
     }
 
+    synchronized void load(List<Instant> saved) {
+        sends.clear();
+        sends.addAll(saved);
+    }
+
     synchronized void merge(List<Instant> other) {
         if (other != null) {
             other.stream().filter(t -> t != null && !sends.contains(t)).forEach(sends::add);

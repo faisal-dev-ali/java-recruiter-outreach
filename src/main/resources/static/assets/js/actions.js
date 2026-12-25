@@ -60,9 +60,10 @@ export function pickTime(title = "Schedule email") {
                 h("div", { class: "chips" }, presets.map(([label, date]) =>
                     h("button", { type: "button", class: "chip", onClick: () => { input.value = toLocal(date); } }, label))),
                 field("Send at (your time)", input,
-                    live()
-                        ? "It goes out while the service is running. A restart cancels scheduled emails."
-                        : "Preview mode is on. The mode at send time decides whether it really sends.")
+                    !live() ? "Preview mode is on. The mode at send time decides whether it really sends."
+                        : store.state.persistent
+                            ? "It goes out while HirePost is open. If it is closed, it waits for the daily run or your next visit."
+                            : "It goes out while the service is running. A restart cancels scheduled emails.")
             ],
             actions: [button("Cancel", { kind: "btn--quiet", onClick: () => view.close() }), ok],
             onClose: () => resolve(chosen)

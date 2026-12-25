@@ -463,6 +463,52 @@ public final class OutreachService {
         return jobs;
     }
 
+    void markSending(String id) {
+        apps.find(id).ifPresent(found -> apps.update(id, a -> a.sendingSince = clock.instant()));
+    }
+
+    void clearSending(String id) {
+        apps.find(id).filter(a -> a.sendingSince != null)
+                .ifPresent(found -> apps.update(id, a -> a.sendingSince = null));
+    }
+
+    /** Whether a scheduled email is due, or a stopped server left something half done. */
+    boolean needsAttention(Set<String> waiting) {
+        Instant now = clock.instant();
+        return apps.all().stream().anyMatch(a -> a.sendingSince != null
+                || (a.queued && !waiting.contains(a.id))
+                || (a.pendingAction != null && a.scheduledAt != null && !a.scheduledAt.isAfter(now)));
+    }
+
+    /**
+     * For servers that can stop at any moment; call only while nothing else is sending. An email
+     * that was on its way is never sent again by itself, because it may well have arrived.
+     *
+     * @param waiting what the queue still holds
+     * @return queued applications the queue has lost, to be put back
+     */
+    List<SendQueue.Job> recover(Set<String> waiting) {
+        List<SendQueue.Job> lost = new ArrayList<>();
+        for (JobApplication a : apps.all()) {
+            if (a.sendingSince != null) {
+                apps.update(a.id, x -> {
+                    x.sendingSince = null;
+                    if (x.pendingAction == null) {
+                        return;
+                    }
+                    x.lastAction = x.pendingAction;
+                    x.status = OutreachStatus.FAILED;
+                    x.details = "Sending was interrupted. Check your Sent folder before you retry.";
+                    x.clearPending();
+                    x.addEvent(clock.instant(), "FAILED", x.details);
+                });
+            } else if (a.queued && a.pendingAction != null && !waiting.contains(a.id)) {
+                lost.add(new SendQueue.Job(a.id, a.pendingAction));
+            }
+        }
+        return lost;
+    }
+
     void dequeue(String id, String reason) {
         apps.find(id).filter(a -> a.queued).ifPresent(found -> apps.update(id, a -> {
             a.clearPending();

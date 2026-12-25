@@ -111,6 +111,10 @@ public final class AccessPolicy {
                 && !(legacy && r.passwordHeader() != null)) {
             return deny(403, "Request blocked: missing app header.");
         }
+        // Called by the host's scheduler, which has no session; the controller checks it.
+        if (path.equals("/api/tick") && reading) {
+            return ALLOW;
+        }
         if (path.equals("/api/auth/status") || path.equals("/api/auth/login")
                 || path.equals("/api/auth/register") || path.equals("/api/auth/logout")) {
             return ALLOW;

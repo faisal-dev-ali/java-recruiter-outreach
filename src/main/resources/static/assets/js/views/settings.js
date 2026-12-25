@@ -183,7 +183,9 @@ function aiPanel() {
         }
     },
         h("header", null, h("h2", null, "AI assistant"),
-            h("p", { class: "muted" }, "Optional. Connect your own model to write emails and coach you. The key is kept in memory only and never goes into a backup.")),
+            h("p", { class: "muted" }, "Optional. Connect your own model to write emails and coach you. "
+            + (store.state.persistent ? "The key is stored encrypted" : "The key is kept in memory only")
+            + " and never goes into a backup.")),
         h("div", { class: "grid-2" }, field("Provider", provider), field("API key", key)),
         h("p", { class: "hint" }, keyLink, keyNote),
         modelField,
@@ -262,7 +264,8 @@ export function mount(root, { user }) {
         "Used to send. Changes apply to the very next email, with no restart.",
         [
             h("div", { class: "grid-2" }, field("Your email address", username),
-                field("Email app password", password, "Not your sign-in password here. For Gmail, create one under Google Account, Security, App passwords. It is kept in memory only.")),
+                field("Email app password", password, "Not your sign-in password here. For Gmail, create one under Google Account, Security, App passwords. "
+                    + (store.state.persistent ? "It is stored encrypted." : "It is kept in memory only."))),
             h("div", { class: "grid-3" }, field("Server", host), field("Port", port), field("Security", security))
         ],
         {
@@ -383,7 +386,9 @@ export function mount(root, { user }) {
     });
     const backup = h("section", { class: "panel pad stack" },
         h("header", null, h("h2", null, "Backup"),
-            h("p", { class: "muted" }, "Applications, templates, resumes and settings are held in memory. A backup carries them across a restart. Passwords are never included.")),
+            h("p", { class: "muted" }, store.state.persistent
+            ? "Applications, templates, resumes and settings are saved in your database, encrypted. A backup is a copy you keep yourself. Passwords are never included."
+            : "Applications, templates, resumes and settings are held in memory. A backup carries them across a restart. Passwords are never included.")),
         keep.el,
         h("div", { class: "actions" }, download, file,
             h("label", { for: "backup-file", class: "btn" }, icon("upload"), h("span", null, "Restore from file"))));

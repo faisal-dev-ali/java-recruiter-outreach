@@ -1,6 +1,7 @@
 package com.faisal.outreach.core;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -8,6 +9,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * One user's workspace: their applications, templates, resumes, settings and send queue.
@@ -32,6 +34,19 @@ public final class OutreachApp implements AutoCloseable {
         }
     }
 
+    /** Everything a user has, as saved for other copies of the app. Resume contents go separately. */
+    record Saved(long revision, List<JobApplication> applications, List<EmailTemplate> templates,
+                 List<ResumeStore.Ref> resumes, Settings settings, boolean passwordFromStart, AiService.Saved ai,
+                 List<Instant> sends, SendQueue.State queue) {
+    }
+
+    private final Revision revision = new Revision();
+    private final ApplicationStore apps;
+    private final TemplateStore templates;
+    private final ResumeStore resumes;
+    private final SettingsStore settings;
+    private final SendLedger ledger = new SendLedger();
+    private final Clock clock;
     private final OutreachApi api;
     private final OutreachService service;
     private final SendQueue queue;
@@ -46,10 +61,10 @@ public final class OutreachApp implements AutoCloseable {
 
     OutreachApp(Settings initial, String resumeName, byte[] resumeBytes, MailGateway mail,
                 OutreachLogService log, Clock clock, Options options) {
-        Revision revision = new Revision();
-        ApplicationStore apps = new ApplicationStore(revision, options.maxApplications());
-        TemplateStore templates = new TemplateStore(revision, options.templates());
-        ResumeStore resumes = new ResumeStore(revision, clock, options.maxResumes());
+        this.clock = clock;
+        this.apps = new ApplicationStore(revision, options.maxApplications());
+        this.templates = new TemplateStore(revision, options.templates());
+        this.resumes = new ResumeStore(revision, clock, options.maxResumes());
         if (resumeBytes != null) {
             try {
                 resumes.addBundled(resumeName, resumeBytes);
@@ -58,9 +73,8 @@ public final class OutreachApp implements AutoCloseable {
                         "Configured resume was not loaded: " + e.getMessage());
             }
         }
-        SettingsStore settings = new SettingsStore(initial.withDefaults(
+        this.settings = new SettingsStore(initial.withDefaults(
                 TemplateStore.DEFAULT_APPLICATION, TemplateStore.DEFAULT_FOLLOW_UP, ResumeStore.BUNDLED), revision);
-        SendLedger ledger = new SendLedger();
         this.service = new OutreachService(apps, templates, resumes, settings, ledger, mail, log, clock);
         this.queue = new SendQueue(service, settings);
         this.assistants = (transport, isOwner) ->
@@ -97,6 +111,73 @@ public final class OutreachApp implements AutoCloseable {
             System.getLogger(OutreachApp.class.getName())
                     .log(System.Logger.Level.ERROR, "Scheduler tick failed", e);
         }
+    }
+
+    // ------------------------------------------------------------------ shared storage
+
+    /**
+     * For a workspace that lives in the shared database: every copy reports the same instance, and
+     * the queue is driven by requests instead of a thread.
+     */
+    void useShared(String instanceId) {
+        api.instanceId(instanceId);
+        queue.manual();
+    }
+
+    Saved export() {
+        Settings start = settings.start();
+        Settings current = settings.get();
+        Settings changed = current.equals(start) ? null : current;
+        // The mail password given in the environment stays there.
+        boolean fromStart = changed != null && !current.smtp().password().isEmpty()
+                && current.smtp().password().equals(start.smtp().password());
+        if (fromStart) {
+            Settings.Smtp s = current.smtp();
+            changed = current.withSmtp(
+                    new Settings.Smtp(s.host(), s.port(), s.security(), s.auth(), s.username(), ""));
+        }
+        return new Saved(revision.get(), apps.export(), templates.all(), resumes.export(), changed, fromStart,
+                ai.export(), ledger.snapshot(), queue.export());
+    }
+
+    /** @param resumeContent returns an uploaded resume this process has not seen yet */
+    void load(Saved saved, Function<String, byte[]> resumeContent) {
+        Settings next = saved.settings();
+        if (next != null && saved.passwordFromStart()) {
+            Settings.Smtp s = next.smtp();
+            next = next.withSmtp(new Settings.Smtp(s.host(), s.port(), s.security(), s.auth(), s.username(),
+                    settings.start().smtp().password()));
+        }
+        resumes.load(saved.resumes(), resumeContent);
+        templates.load(saved.templates());
+        apps.load(saved.applications());
+        settings.load(next);
+        ai.load(saved.ai());
+        ledger.load(saved.sends());
+        queue.load(saved.queue());
+        revision.set(saved.revision());
+    }
+
+    byte[] resumeContent(String id) {
+        return resumes.require(id).data();
+    }
+
+    /** Takes back what a stopped server left half done, and queues scheduled emails that are due. */
+    void prepare() {
+        queue.enqueue(service.recover(queue.ids()));
+        queue.enqueue(service.takeDueScheduled());
+    }
+
+    SendQueue queue() {
+        return queue;
+    }
+
+    OutreachService service() {
+        return service;
+    }
+
+    Clock clock() {
+        return clock;
     }
 
     public OutreachApi api() {

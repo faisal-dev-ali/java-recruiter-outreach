@@ -175,6 +175,10 @@ export function authScreen(status, done) {
             }, label)));
         const form = mode === "up" ? signUp(status, done) : signIn(done);
         replace(pane,
+            // A host that runs several copies cannot keep accounts without a database.
+            status.serverless && !status.persistent && h("p", { class: "owner-hint" },
+                "No database is connected, so accounts and data will be forgotten. "
+                + "Connect Upstash Redis to this project in Vercel, then redeploy."),
             tabs,
             h("header", null,
                 h("h2", null, mode === "up" ? "Create your account" : "Welcome back"),

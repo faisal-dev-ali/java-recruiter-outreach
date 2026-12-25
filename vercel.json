@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    { "path": "/recruiter-outreach/api/tick", "schedule": "30 4 * * *" }
+  ]
+}

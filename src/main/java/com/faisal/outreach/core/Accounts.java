@@ -19,8 +19,8 @@ import java.time.Instant;
 import java.util.*;
 
 /**
- * Who can sign in. This list is the only thing written to disk (names, emails and password
- * hashes), so that a restart does not lock everyone out. Everything a user creates stays in memory.
+ * Who can sign in. The list (names, emails and password hashes) is kept in the shared database
+ * when there is one, and otherwise in a small file, so that a restart does not lock everyone out.
  *
  * <p>The server's own mail login, resume and wording belong to one account, the owner. Nobody
  * else can take that place: with {@code APP_PASSWORD} set the owner account exists from the start,
@@ -66,7 +66,22 @@ public final class Accounts {
         private Instant lockedUntil;
     }
 
+    private static final String NAME = "accounts";
+    /** How long a copy of the app trusts its list before asking whether another copy changed it. */
+    private static final Duration FRESH = Duration.ofSeconds(30);
+
+    /** One account as saved in the database. */
+    private record Stored(String id, String email, String name, String stamp, byte[] salt, byte[] hash,
+                          int iterations) {
+    }
+
+    private record StoredList(List<Stored> accounts) {
+    }
+
     private final Path file;
+    private final SharedData shared;
+    private String version;
+    private Instant checkedAt;
     private final Policy policy;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
@@ -78,7 +93,17 @@ public final class Accounts {
 
     /** @param file where accounts are kept; null keeps them in memory only */
     public Accounts(Path file, Policy policy, Clock clock) {
+        this(file, null, policy, clock);
+    }
+
+    /** Accounts kept in the database that every copy of the app uses. */
+    public static Accounts shared(SharedData data, Policy policy, Clock clock) {
+        return new Accounts(null, data, policy, clock);
+    }
+
+    private Accounts(Path file, SharedData shared, Policy policy, Clock clock) {
         this.file = file;
+        this.shared = shared;
         this.policy = policy;
         this.clock = clock;
         this.decoy = credential("not-a-real-password");
@@ -88,8 +113,11 @@ public final class Accounts {
             // APP_PASSWORD is authoritative: it replaces anything saved for the owner.
             byId.values().removeIf(e -> e.account().id().equals(OWNER_ID)
                     || e.account().email().equals(ownerEmail));
+            // Every copy must agree on the stamp, and it must change when the password does.
+            String stamp = shared == null ? newStamp() : Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(Arrays.copyOf(shared.derive("owner\n" + policy.ownerPassword()), 12));
             byId.put(OWNER_ID, new Entry(
-                    new Account(OWNER_ID, ownerEmail, "", true, true, newStamp()),
+                    new Account(OWNER_ID, ownerEmail, "", true, true, stamp),
                     credential(policy.ownerPassword())));
         }
     }
@@ -107,21 +135,41 @@ public final class Accounts {
     }
 
     public synchronized boolean ownerExists() {
+        sync(false);
         return byId.containsKey(OWNER_ID);
     }
 
     /** True until the first account exists. */
     public synchronized boolean isEmpty() {
+        sync(false);
         return byId.isEmpty();
     }
 
     public synchronized Optional<Account> find(String id) {
+        sync(false);
+        if (!byId.containsKey(id)) {
+            // It may have been created a moment ago by another copy of the app.
+            sync(true);
+        }
         return Optional.ofNullable(byId.get(id)).map(Entry::account);
     }
 
     /** The account behind a session, unless it was deleted or its password changed since. */
-    public Optional<Account> session(String id, String stamp) {
-        return find(id).filter(a -> a.stamp().equals(stamp));
+    public synchronized Optional<Account> session(String id, String stamp) {
+        Optional<Account> account = find(id).filter(a -> a.stamp().equals(stamp));
+        if (account.isEmpty()) {
+            sync(true);
+            account = find(id).filter(a -> a.stamp().equals(stamp));
+        }
+        return account;
+    }
+
+    /** Everyone who has an account, the owner first. */
+    public synchronized List<String> ids() {
+        sync(false);
+        List<String> ids = new ArrayList<>(byId.keySet());
+        ids.sort(Comparator.comparing((String id) -> !OWNER_ID.equals(id)));
+        return ids;
     }
 
     /** @param local whether the request comes from the computer the server runs on */
@@ -151,20 +199,20 @@ public final class Accounts {
             }
         }
         synchronized (this) {
+            sync(true);
             refuseTaken(cleanEmail);
             countSignup(owner);
         }
 
         // Hashing is slow on purpose, so it happens outside the lock.
         Credential credential = credential(password);
-        synchronized (this) {
+        String id = owner ? OWNER_ID : UUID.randomUUID().toString();
+        Account account = new Account(id, cleanEmail, cleanName, owner, false, newStamp());
+        changing(() -> {
             refuseTaken(cleanEmail);
-            String id = owner ? OWNER_ID : UUID.randomUUID().toString();
-            Account account = new Account(id, cleanEmail, cleanName, owner, false, newStamp());
             byId.put(id, new Entry(account, credential));
-            save();
-            return account;
-        }
+        });
+        return account;
     }
 
     /** Empty when the email or password is wrong. */
@@ -173,12 +221,13 @@ public final class Accounts {
         Entry entry;
         synchronized (this) {
             refuseLocked(key);
+            sync(true);
             entry = byId.values().stream().filter(e -> e.account().email().equals(key)).findFirst().orElse(null);
         }
         boolean matches = matches(entry == null ? decoy : entry.credential(), password) && entry != null;
         synchronized (this) {
             if (matches) {
-                attempts.remove(key);
+                succeed(key);
                 return Optional.of(entry.account());
             }
             fail(key);
@@ -196,10 +245,7 @@ public final class Accounts {
         Credential credential = credential(next);
         Account a = entry.account();
         Account updated = new Account(a.id(), a.email(), a.name(), a.owner(), false, newStamp());
-        synchronized (this) {
-            byId.put(id, new Entry(updated, credential));
-            save();
-        }
+        changing(() -> byId.put(id, new Entry(updated, credential)));
         return updated;
     }
 
@@ -208,15 +254,13 @@ public final class Accounts {
         if (entry.account().managed()) {
             throw OutreachException.conflict("The owner account is set by APP_PASSWORD and cannot be deleted.");
         }
-        synchronized (this) {
-            byId.remove(id);
-            save();
-        }
+        changing(() -> byId.remove(id));
     }
 
     private Entry verified(String id, String password) {
         Entry entry;
         synchronized (this) {
+            sync(true);
             entry = byId.get(id);
             if (entry == null) {
                 throw OutreachException.notFound("That account no longer exists.");
@@ -229,7 +273,7 @@ public final class Accounts {
                 fail(entry.account().email());
                 throw OutreachException.invalid("That password is not right.");
             }
-            attempts.remove(entry.account().email());
+            succeed(entry.account().email());
         }
         return entry;
     }
@@ -258,13 +302,35 @@ public final class Accounts {
     }
 
     private void refuseLocked(String email) {
+        if (shared != null) {
+            if (shared.marked("locked:" + tag(email))) {
+                throw new OutreachException(OutreachException.Kind.LIMIT, "Too many attempts. Wait a minute.");
+            }
+            return;
+        }
         Attempts a = attempts.get(email);
         if (a != null && a.lockedUntil != null && clock.instant().isBefore(a.lockedUntil)) {
             throw new OutreachException(OutreachException.Kind.LIMIT, "Too many attempts. Wait a minute.");
         }
     }
 
+    private void succeed(String email) {
+        Attempts had = attempts.remove(email);
+        if (shared != null && had != null) {
+            shared.unmark("failures:" + tag(email));
+        }
+    }
+
     private void fail(String email) {
+        if (shared != null) {
+            // Counted in the database, so trying another copy of the app gains nothing.
+            attempts.computeIfAbsent(email, k -> new Attempts());
+            if (shared.count("failures:" + tag(email), (int) LOCK.toSeconds()) >= MAX_FAILURES) {
+                shared.claim("locked:" + tag(email), (int) LOCK.toSeconds());
+                shared.unmark("failures:" + tag(email));
+            }
+            return;
+        }
         if (attempts.size() > 10_000) {
             attempts.clear();
         }
@@ -320,6 +386,76 @@ public final class Accounts {
 
     private static String normalise(String email) {
         return Text.line(email).toLowerCase(Locale.ROOT);
+    }
+
+    // ------------------------------------------------------------------ the database
+
+    /** A database key that does not spell out the address. */
+    private String tag(String email) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(Arrays.copyOf(shared.derive("email\n" + email), 12));
+    }
+
+    /** Picks up what other copies of the app have saved. */
+    private synchronized void sync(boolean now) {
+        if (shared == null
+                || (!now && checkedAt != null && clock.instant().isBefore(checkedAt.plus(FRESH)))) {
+            return;
+        }
+        String latest = shared.version(NAME);
+        if (latest != null && !latest.equals(version)) {
+            SharedData.Item item = shared.load(NAME);
+            if (item == null) {
+                return;
+            }
+            Account managed = byId.containsKey(OWNER_ID) && byId.get(OWNER_ID).account().managed()
+                    ? byId.get(OWNER_ID).account() : null;
+            byId.values().removeIf(e -> !e.account().managed());
+            for (Stored s : Codec.decode(StoredList.class, item.data()).accounts()) {
+                boolean owner = OWNER_ID.equals(s.id());
+                if (managed != null && (owner || s.email().equals(managed.email()))) {
+                    continue;
+                }
+                byId.put(s.id(), new Entry(new Account(s.id(), s.email(), s.name(), owner, false, s.stamp()),
+                        new Credential(s.salt(), s.hash(), s.iterations())));
+            }
+            version = item.version();
+        }
+        checkedAt = clock.instant();
+    }
+
+    /** Applies a change to the list and saves it, without losing a change made elsewhere meanwhile. */
+    private void changing(Runnable change) {
+        if (shared == null) {
+            synchronized (this) {
+                change.run();
+                save();
+            }
+            return;
+        }
+        shared.locked(NAME, () -> {
+            synchronized (this) {
+                sync(true);
+                Map<String, Entry> before = new LinkedHashMap<>(byId);
+                change.run();
+                List<Stored> list = byId.values().stream()
+                        .filter(e -> !e.account().managed())
+                        .map(e -> new Stored(e.account().id(), e.account().email(), e.account().name(),
+                                e.account().stamp(), e.credential().salt(), e.credential().hash(),
+                                e.credential().iterations()))
+                        .toList();
+                try {
+                    version = shared.save(NAME, Codec.encode(new StoredList(list)));
+                } catch (OutreachException e) {
+                    // Not saved, so it did not happen.
+                    byId.clear();
+                    byId.putAll(before);
+                    checkedAt = null;
+                    throw e;
+                }
+                return null;
+            }
+        });
     }
 
     // ------------------------------------------------------------------ the file

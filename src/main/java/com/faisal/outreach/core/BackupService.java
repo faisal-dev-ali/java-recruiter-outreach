@@ -117,6 +117,7 @@ public final class BackupService {
             if (apps.isBusy(a.id)) {
                 continue;
             }
+            a.sendingSince = null;
             if (a.pendingAction != null) {
                 waiting++;
                 a.clearPending();

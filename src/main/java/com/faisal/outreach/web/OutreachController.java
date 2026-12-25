@@ -27,7 +27,7 @@ public class OutreachController {
     public ResponseEntity<OutreachApi.LegacyResult> sendEmail(@RequestBody OutreachRequest body,
                                                               HttpServletRequest request) {
         String account = (String) request.getAttribute(AccessFilter.ACCOUNT);
-        return ResponseEntity.ok(workspaces.api(account).legacySend(
-                body.recruiterName(), body.recruiterEmail(), body.companyName()));
+        return ResponseEntity.ok(workspaces.change(account, app -> app.api().legacySend(
+                body.recruiterName(), body.recruiterEmail(), body.companyName())));
     }
 }

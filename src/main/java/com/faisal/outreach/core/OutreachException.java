@@ -5,7 +5,7 @@ public class OutreachException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
-    public enum Kind { INVALID, NOT_FOUND, CONFLICT, DUPLICATE, LIMIT }
+    public enum Kind { INVALID, NOT_FOUND, CONFLICT, DUPLICATE, LIMIT, UNAVAILABLE }
 
     private final Kind kind;
 

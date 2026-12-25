@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.util.Map;
 
 /** Sends user-facing problems back as {"message", "code"}. Anything else is left to Spring. */
-@RestControllerAdvice(assignableTypes = {ApiController.class, AuthController.class, OutreachController.class})
+@RestControllerAdvice(assignableTypes = {ApiController.class, AuthController.class, OutreachController.class,
+        TickController.class})
 public class ApiErrorHandler {
 
     @ExceptionHandler(OutreachException.class)
@@ -18,6 +19,7 @@ public class ApiErrorHandler {
             case NOT_FOUND -> 404;
             case CONFLICT, DUPLICATE -> 409;
             case LIMIT -> 429;
+            case UNAVAILABLE -> 503;
         };
         return ResponseEntity.status(status).body(Map.of("message", e.getMessage(), "code", e.kind().name()));
     }

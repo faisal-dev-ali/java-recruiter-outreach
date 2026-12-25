@@ -16,6 +16,11 @@ public final class TemplateStore {
         initial.forEach(t -> templates.put(t.id(), t));
     }
 
+    synchronized void load(List<EmailTemplate> saved) {
+        templates.clear();
+        saved.forEach(t -> templates.put(t.id(), t));
+    }
+
     public synchronized List<EmailTemplate> all() {
         return new ArrayList<>(templates.values());
     }

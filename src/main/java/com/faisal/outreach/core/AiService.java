@@ -56,6 +56,42 @@ public final class AiService {
         this.transport = transport;
         this.clock = clock;
         this.owner = owner;
+        markStart();
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    /** The connection as saved for other copies of the app. An empty provider means none. */
+    record Saved(String provider, String key, boolean keyFromStart, String model, String about) {
+    }
+
+    private Saved start;
+
+    /** Remembers what the environment provided, so that it is not copied into the database. */
+    synchronized void markStart() {
+        start = now();
+    }
+
+    private Saved now() {
+        return new Saved(provider == null ? "" : provider.name(), key, false, model, about);
+    }
+
+    /** Null while nothing was changed. */
+    synchronized Saved export() {
+        Saved now = now();
+        if (now.equals(start)) {
+            return null;
+        }
+        boolean fromStart = !key.isEmpty() && key.equals(start.key()) && now.provider().equals(start.provider());
+        return fromStart ? new Saved(now.provider(), "", true, model, about) : now;
+    }
+
+    synchronized void load(Saved saved) {
+        Saved s = saved == null ? start : saved;
+        provider = s.provider().isEmpty() ? null : AiProvider.parse(s.provider());
+        key = s.keyFromStart() ? start.key() : s.key();
+        model = s.model();
+        about = s.about();
     }
 
     // ------------------------------------------------------------------ settings

@@ -2,11 +2,12 @@ package com.faisal.outreach.web;
 
 import com.faisal.outreach.core.AccessPolicy;
 import com.faisal.outreach.core.Accounts;
+import com.faisal.outreach.core.OutreachException;
+import com.faisal.outreach.core.Sessions;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.HttpSession;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -21,18 +22,18 @@ public class AccessFilter extends OncePerRequestFilter {
 
     /** Request attribute holding the account id. Set only here, never from anything the client sends. */
     static final String ACCOUNT = "outreach.account";
-    static final String SESSION_ID = "outreach.accountId";
-    static final String SESSION_STAMP = "outreach.stamp";
 
     private static final String PAGE_POLICY = "default-src 'self'; style-src 'self' 'unsafe-inline'; "
             + "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
     private final AccessPolicy access;
     private final Accounts accounts;
+    private final Sessions sessions;
 
-    public AccessFilter(AccessPolicy access, Accounts accounts) {
+    public AccessFilter(AccessPolicy access, Accounts accounts, Sessions sessions) {
         this.access = access;
         this.accounts = accounts;
+        this.sessions = sessions;
     }
 
     @Override
@@ -53,7 +54,21 @@ public class AccessFilter extends OncePerRequestFilter {
             response.setHeader("Content-Security-Policy", PAGE_POLICY);
         }
 
-        Accounts.Account account = signedIn(request, accounts);
+        Accounts.Account account = null;
+        boolean page = path.equals("/") || path.equals("/index.html") || path.startsWith("/assets/");
+        if (!page) {
+            try {
+                account = signedIn(request, accounts, sessions);
+            } catch (OutreachException e) {
+                refuse(response, 503, e.getMessage());
+                return;
+            }
+            // Someone who is using the app stays signed in.
+            Sessions.Claim claim = claim(request, sessions);
+            if (account != null && claim != null && sessions.ageing(claim)) {
+                setSession(request, response, sessions.issue(account));
+            }
+        }
         AccessPolicy.Decision decision = access.check(new AccessPolicy.Request(
                 path,
                 request.getMethod(),
@@ -69,10 +84,7 @@ public class AccessFilter extends OncePerRequestFilter {
                 chunked(request)));
 
         if (!decision.allowed()) {
-            response.setStatus(decision.status());
-            response.setContentType("application/json;charset=UTF-8");
-            // Messages are fixed strings from AccessPolicy, with no quotes to escape.
-            response.getWriter().write("{\"message\":\"" + decision.message() + "\"}");
+            refuse(response, decision.status(), decision.message());
             return;
         }
         if (decision.asOwner()) {
@@ -83,17 +95,26 @@ public class AccessFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    static Accounts.Account signedIn(HttpServletRequest request, Accounts accounts) {
-        HttpSession session = request.getSession(false);
-        if (session == null) {
-            return null;
-        }
-        Object id = session.getAttribute(SESSION_ID);
-        Object stamp = session.getAttribute(SESSION_STAMP);
-        if (!(id instanceof String accountId) || !(stamp instanceof String accountStamp)) {
-            return null;
-        }
-        return accounts.session(accountId, accountStamp).orElse(null);
+    /** Messages are fixed strings with no quotes to escape. */
+    private static void refuse(HttpServletResponse response, int status, String message) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"message\":\"" + message + "\"}");
+    }
+
+    static Accounts.Account signedIn(HttpServletRequest request, Accounts accounts, Sessions sessions) {
+        Sessions.Claim claim = claim(request, sessions);
+        return claim == null ? null : accounts.session(claim.accountId(), claim.stamp()).orElse(null);
+    }
+
+    private static Sessions.Claim claim(HttpServletRequest request, Sessions sessions) {
+        return sessions.read(Sessions.fromHeader(request.getHeader("Cookie"))).orElse(null);
+    }
+
+    /** An empty token signs the browser out. */
+    static void setSession(HttpServletRequest request, HttpServletResponse response, String token) {
+        boolean secure = request.isSecure() || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto"));
+        response.addHeader("Set-Cookie", Sessions.cookie(token, request.getContextPath(), secure));
     }
 
     static boolean forwarded(HttpServletRequest request) {

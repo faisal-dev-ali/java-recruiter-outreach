@@ -55,6 +55,8 @@ public final class JobApplication {
     public String pendingTemplateId;
     public Instant scheduledAt;
     public boolean queued;
+    /** Set just before a queued email leaves; still set afterwards only if the server stopped midway. */
+    public Instant sendingSince;
 
     /** Wording frozen for the next send, so what was reviewed is what goes out. */
     public OutreachType draftKind;
@@ -95,6 +97,7 @@ public final class JobApplication {
         c.pendingTemplateId = pendingTemplateId;
         c.scheduledAt = scheduledAt;
         c.queued = queued;
+        c.sendingSince = sendingSince;
         c.draftKind = draftKind;
         c.draftSubject = draftSubject;
         c.draftBody = draftBody;

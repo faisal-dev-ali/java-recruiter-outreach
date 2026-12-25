@@ -41,10 +41,13 @@ public final class OutreachApi {
             List<SendMark> activity,
             SendQueue.Status queue,
             int sentLast24h,
-            Instant serverTime) {
+            Instant serverTime,
+            boolean persistent) {
     }
 
-    public record Pulse(String instanceId, String account, long revision, int due, SendQueue.Status queue) {
+    /** @param work true when the browser should ask for the next queued email to be sent */
+    public record Pulse(String instanceId, String account, long revision, int due, SendQueue.Status queue,
+                        boolean work) {
     }
 
     public record ActionResult(ApplicationView application, OutreachService.Outcome outcome) {
@@ -62,7 +65,7 @@ public final class OutreachApi {
                                OutreachStatus status, String details, String subject, String body) {
     }
 
-    private final String instanceId;
+    private String instanceId;
     private final Revision revision;
     private final ApplicationStore apps;
     private final TemplateStore templates;
@@ -95,6 +98,10 @@ public final class OutreachApi {
         this.smtpPolicy = smtpPolicy;
     }
 
+    void instanceId(String shared) {
+        this.instanceId = shared;
+    }
+
     // ------------------------------------------------------------------ reading
 
     public State state() {
@@ -123,12 +130,14 @@ public final class OutreachApi {
         }
         return new State(instanceId, account, seen, s.dryRun(), s.smtp().ready(), settingsView(), templates.all(),
                 resumeViews(), views, activity, queue.status(), ledger.countLast24h(clock.instant()),
-                clock.instant());
+                clock.instant(), queue.isManual());
     }
 
     public Pulse pulse() {
         int due = (int) apps.all().stream().filter(service::isDue).count();
-        return new Pulse(instanceId, account, revision.get(), due, queue.status());
+        boolean work = queue.isManual() && (queue.waitMillis(clock.instant()) == 0
+                || service.needsAttention(queue.ids()));
+        return new Pulse(instanceId, account, revision.get(), due, queue.status(), work);
     }
 
     public ApplicationView application(String id) {

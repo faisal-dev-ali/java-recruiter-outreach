@@ -2,7 +2,7 @@
 
 Developed by **faisal.dev** (Faisal Ali): [LinkedIn](https://www.linkedin.com/in/faisal-ali-877bb4219/), [GitHub](https://github.com/faisal-dev-ali), faisal.dev.ali@gmail.com
 
-A web app for job applications: write a personalised email (with AI if you like), attach your resume, send it, and get reminded to follow up. Several people can use one server, each with a private workspace. Java 17, Spring Boot, no database.
+A web app for job applications: write a personalised email (with AI if you like), attach your resume, send it, and get reminded to follow up. Several people can use one server, each with a private workspace. Java 17, Spring Boot. No database needed on your own computer; a free one on Vercel.
 
 ## What it does
 
@@ -30,6 +30,25 @@ java -jar target/java-recruiter-outreach-2.0.0.jar
 
 Open <http://localhost:6041/recruiter-outreach/>.
 
+## Free on Vercel
+
+Vercel runs several copies of an app and stops them when nobody is using it, so nothing can be kept in memory there. Connect a free database and every copy shares the same accounts, sign-ins and data.
+
+1. In your Vercel project open **Storage**, add **Upstash for Redis**, choose the **Free** plan and connect it to the project. This sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you.
+2. Keep `APP_PASSWORD`, `SMTP_USERNAME` and `SMTP_PASSWORD` in **Settings → Environment Variables**.
+3. Deploy again (a `git push` does it).
+4. Open your main project address followed by `/recruiter-outreach/`. Old per-deployment addresses keep running old code.
+
+If the sign-in page says **No database is connected**, step 1 is not in effect yet.
+
+What is different on Vercel:
+
+- **Scheduled and bulk emails are sent while the app is open** in a browser tab. With it closed, `vercel.json` runs once a day (the most the free plan allows) and sends what is due. For exact times, have a free cron service open `/recruiter-outreach/api/tick` every few minutes.
+- Everything is compressed and encrypted before it is stored. The key is your database token, or `DATA_KEY` if you set it.
+- The free database has a monthly limit on commands and storage; see [Upstash pricing](https://upstash.com/pricing/redis). The app asks it little while idle.
+- Vercel limits a request to 4.5 MB, so keep uploaded resumes under about 4 MB.
+- Vercel's free plan is for personal, non-commercial use.
+
 ## Accounts
 
 People open the page and choose **Create account** or **Sign in**. Each account has its own applications, templates, resumes, email login, daily limit and send queue. Nobody can see anyone else's.
@@ -43,7 +62,7 @@ People open the page and choose **Create account** or **Sign in**. Each account 
 
 Sign-up is open to anyone who can reach the server. To limit that, set `SIGNUP_CODE` (people must type it) or `ALLOW_SIGNUP=false`.
 
-There is no "forgot password" and email addresses are not verified. If someone forgets their password, stop the app, delete their line from the accounts file and start it again. They can then sign up afresh.
+There is no "forgot password" and email addresses are not verified. The owner changes theirs with `APP_PASSWORD`. For anyone else without a database: stop the app, delete their line from the accounts file and start it again, then they can sign up afresh. With a database there is no way yet to reset another person's password.
 
 ## First use
 
@@ -77,7 +96,7 @@ Model names change. If one is rejected, press **Load models** and pick another. 
 
 The app never sends an email on the AI's say-so: you read the draft and press Send. Check every fact in it.
 
-The API key is held in memory, is never returned to the browser or written to a backup, and is cleared by a restart. The owner can set it from the environment with `AI_PROVIDER` (`GEMINI`, `GROQ`, `ANTHROPIC`, `OPENAI` or `OLLAMA`), `AI_API_KEY` and `AI_MODEL`.
+The API key is never returned to the browser or written to a backup. It is held in memory and cleared by a restart, or stored encrypted if a database is connected. The owner can set it from the environment with `AI_PROVIDER` (`GEMINI`, `GROQ`, `ANTHROPIC`, `OPENAI` or `OLLAMA`), `AI_API_KEY` and `AI_MODEL`.
 
 ## Hosting it (Docker or cloud)
 
@@ -91,10 +110,12 @@ Then open <http://localhost:8080/recruiter-outreach/>.
 
 - Serve it over **HTTPS only** on a public host. Passwords travel with each sign-in.
 - Keep the `/data` volume, or every new container forgets the accounts.
-- Run **one** instance. Workspaces live in that process's memory.
+- Without a database, run **one** instance: workspaces live in that process's memory.
 - Some free hosts block outgoing SMTP ports (25, 465, 587). Test connection will tell you.
 
 ## What is kept, and what a restart does
+
+With a database connected, everything is kept. Without one:
 
 | | After a restart |
 |---|---|
@@ -108,7 +129,7 @@ A redeploy that replaces the disk clears the accounts file too, unless it is on 
 - Passwords are never part of either. Enter the email app password again (the owner can set `SMTP_PASSWORD`).
 - Restoring never sends anything. Emails that were scheduled or queued come back as not sent, for you to review.
 - Scheduled emails only go out while the service is running.
-- Everyone signs in again, because sessions are in memory.
+- Everyone signs in again.
 
 The safety copy contains recruiter names and addresses. Turn it off in Settings on a shared computer.
 
@@ -133,6 +154,9 @@ All optional on your own computer.
 | `OUTREACH_RESUME_PATH` or `RESUME_PATH` | bundled PDF | Owner's resume |
 | `OUTREACH_LOG_PATH` | `outreach-log.csv` | Owner's sends, previews and failures |
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` | empty | Owner's AI assistant |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | empty | Database. Vercel sets both when you connect Upstash |
+| `DATA_KEY` | the database token | Encrypts saved data. Set it before the first sign-up or not at all |
+| `CRON_SECRET` | empty | Protects the scheduled run |
 | `APP_TIMEZONE` | `Asia/Kolkata` | |
 | `PORT`, `CONTEXT_PATH` | `6041`, `/recruiter-outreach` | |
 
@@ -157,7 +181,7 @@ It sends from the owner's workspace. Without `APP_PASSWORD` it works from `local
 ## Code layout
 
 ```
-core/    all behaviour, plain Java with no framework (Accounts, Workspaces, AiService...)
+core/    all behaviour, plain Java with no framework (Accounts, Workspaces, SharedData...)
 config/  Spring wiring and the SMTP sender
 web/     REST controllers, sign-in and access filter
 resources/static/  the interface (plain HTML, CSS and JavaScript, no build step)

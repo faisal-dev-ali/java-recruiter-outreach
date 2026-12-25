@@ -1,6 +1,6 @@
 import { h, replace, button, busy, icon, toast, confirmDialog, shortDate } from "../dom.js";
 import { post, put, del } from "../api.js";
-import { refresh } from "../store.js";
+import { store, refresh } from "../store.js";
 
 export function mount(root, { user }) {
     const input = h("input", { type: "file", accept: "application/pdf,.pdf", class: "sr-only", id: "resume-file" });
@@ -44,9 +44,11 @@ export function mount(root, { user }) {
 
     root.append(input, drop, list,
         h("p", { class: "hint" },
-            "Uploads live in the service's memory. "
-            + (user.owner ? "After a restart only the resume from your project is loaded again, " : "A restart clears them, ")
-            + "so include uploaded files in a downloaded backup (Settings) to keep them."));
+            store.state && store.state.persistent
+                ? "Uploads are saved in your database, encrypted."
+                : "Uploads live in the service's memory. "
+                + (user.owner ? "After a restart only the resume from your project is loaded again, " : "A restart clears them, ")
+                + "so include uploaded files in a downloaded backup (Settings) to keep them."));
 
     return {
         update(state) {

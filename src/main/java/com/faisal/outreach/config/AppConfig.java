@@ -44,7 +44,24 @@ public class AppConfig {
     }
 
     @Bean
-    public Accounts accounts(Environment env, Clock clock) {
+    public Hosting hosting() {
+        Hosting hosting = Hosting.from(System.getenv());
+        if (hosting.shared()) {
+            log.info("Saving data in the shared database.");
+        } else if (hosting.serverless()) {
+            log.warn("NO DATABASE CONNECTED. This host runs several copies of the app and stops them when "
+                    + "idle, so accounts, sign-ins and data will be lost. Connect Upstash Redis to the project.");
+        }
+        return hosting;
+    }
+
+    @Bean
+    public Sessions sessions(Hosting hosting, Clock clock) {
+        return new Sessions(hosting.shared() ? hosting.data().derive("sessions") : null, clock);
+    }
+
+    @Bean
+    public Accounts accounts(Environment env, Clock clock, Hosting hosting) {
         String file = env.getProperty("outreach.users-file", "outreach-users.tsv").trim();
         Accounts.Policy policy = new Accounts.Policy(
                 env.getProperty("outreach.owner-email", ""),
@@ -53,6 +70,9 @@ public class AppConfig {
                 env.getProperty("outreach.allow-signup", Boolean.class, true),
                 env.getProperty("outreach.max-users", Integer.class, 50),
                 Accounts.Policy.DEFAULT_ITERATIONS);
+        if (hosting.shared()) {
+            return Accounts.shared(hosting.data(), policy, clock);
+        }
         if (file.isEmpty()) {
             log.warn("OUTREACH_USERS_FILE is empty: accounts are lost at every restart.");
         }
@@ -60,7 +80,8 @@ public class AppConfig {
     }
 
     @Bean(destroyMethod = "close")
-    public Workspaces workspaces(Environment env, Accounts accounts, MailGateway mail, Clock clock) {
+    public Workspaces workspaces(Environment env, Accounts accounts, MailGateway mail, Clock clock,
+                                 Hosting hosting) {
         String resumePath = env.getProperty("outreach.resume-path", "").trim();
         byte[] resume = null;
         String resumeName = "resume.pdf";
@@ -81,7 +102,8 @@ public class AppConfig {
         Requests.AiChange ai = aiProvider.isEmpty() ? null : new Requests.AiChange(aiProvider,
                 env.getProperty("outreach.ai-api-key", "").trim(), env.getProperty("outreach.ai-model", "").trim(), null);
         Workspaces.Owner owner = new Workspaces.Owner(initialSettings(env), resumeName, resume, outreachLog, ai);
-        return new Workspaces(accounts, owner, mail, InetAddress::getAllByName, clock).start();
+        return new Workspaces(accounts, owner, mail, InetAddress::getAllByName, clock, AiTransport.http(),
+                hosting.data()).start();
     }
 
     @Bean

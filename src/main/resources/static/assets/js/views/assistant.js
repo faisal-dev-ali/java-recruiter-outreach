@@ -17,7 +17,9 @@ const HELP = [
     [/bulk|csv|many/i,
         "Open Bulk send, upload or paste a CSV with name, email, company and role, check the rows, then start. Emails go out one by one with a pause between them."],
     [/back ?up|restart|lost|data/i,
-        "Your data is kept in memory. Download a backup in Settings, or keep the browser safety copy on to restore with one click after a restart."],
+        () => store.state.persistent
+            ? "Your data is saved in your database, encrypted. You can also download a backup in Settings."
+            : "Your data is kept in memory. Download a backup in Settings, or keep the browser safety copy on to restore with one click after a restart."],
     [/api key|connect.*ai|which ai|free/i,
         "Open Settings, AI assistant, pick a provider and paste its API key. Gemini and Groq offer free keys with daily limits."]
 ];
@@ -146,7 +148,8 @@ export function createAssistant({ go, openSettings }) {
             }
         },
             h("h3", null, "Connect an AI model"),
-            h("p", { class: "hint" }, "Help with the app works now. For writing and coaching, add a key. It stays in memory only."),
+            h("p", { class: "hint" }, "Help with the app works now. For writing and coaching, add a key. "
+                + (store.state && store.state.persistent ? "It is stored encrypted." : "It stays in memory only.")),
             picker, key, connect, link);
     }
 
@@ -205,7 +208,8 @@ export function createAssistant({ go, openSettings }) {
         }
         if (!aiReady()) {
             const known = HELP.find(([pattern]) => pattern.test(question));
-            answerHere(question, known ? known[1]
+            const answer = known && (typeof known[1] === "function" ? known[1]() : known[1]);
+            answerHere(question, known ? answer
                 : "I can answer questions about using the app right now. Connect an AI model below and I can also write emails and coach you for interviews.");
             return;
         }

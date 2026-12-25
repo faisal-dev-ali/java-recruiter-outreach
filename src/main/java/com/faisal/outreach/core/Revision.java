@@ -11,6 +11,11 @@ public final class Revision {
         value.incrementAndGet();
     }
 
+    /** Used when data saved by another copy of the app is loaded. */
+    void set(long saved) {
+        value.set(saved);
+    }
+
     public long get() {
         return value.get();
     }

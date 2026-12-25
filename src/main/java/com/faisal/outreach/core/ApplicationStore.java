@@ -16,6 +16,17 @@ public final class ApplicationStore {
         this.limit = limit;
     }
 
+    /** Everything, in the order it was added. */
+    synchronized List<JobApplication> export() {
+        return applications.values().stream().map(JobApplication::copy).toList();
+    }
+
+    /** Replaces the contents with a saved copy. Sends in progress in this process stay marked. */
+    synchronized void load(List<JobApplication> saved) {
+        applications.clear();
+        saved.forEach(a -> applications.put(a.id, a));
+    }
+
     synchronized void add(JobApplication application) {
         if (!applications.containsKey(application.id) && applications.size() >= limit) {
             throw OutreachException.conflict("You can track up to " + limit + " applications. Delete some first.");

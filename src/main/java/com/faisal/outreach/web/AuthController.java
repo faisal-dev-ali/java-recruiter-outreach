@@ -2,10 +2,12 @@ package com.faisal.outreach.web;
 
 import com.faisal.outreach.core.AccessPolicy;
 import com.faisal.outreach.core.Accounts;
+import com.faisal.outreach.core.Hosting;
 import com.faisal.outreach.core.Requests;
+import com.faisal.outreach.core.Sessions;
 import com.faisal.outreach.core.Workspaces;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,17 +21,23 @@ public class AuthController {
 
     private final Accounts accounts;
     private final Workspaces workspaces;
+    private final Sessions sessions;
+    private final Hosting hosting;
 
-    public AuthController(Accounts accounts, Workspaces workspaces) {
+    public AuthController(Accounts accounts, Workspaces workspaces, Sessions sessions, Hosting hosting) {
         this.accounts = accounts;
         this.workspaces = workspaces;
+        this.sessions = sessions;
+        this.hosting = hosting;
     }
 
     @GetMapping("/status")
     public Map<String, Object> status(HttpServletRequest request) {
-        Accounts.Account account = AccessFilter.signedIn(request, accounts);
+        Accounts.Account account = AccessFilter.signedIn(request, accounts, sessions);
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("signedIn", account != null);
+        status.put("persistent", hosting.shared());
+        status.put("serverless", hosting.serverless());
         // Until the owner has an account, the server computer is told which address claims it.
         boolean offerOwner = !accounts.ownerExists() && !accounts.ownerEmail().isEmpty() && local(request);
         status.put("signupOpen", accounts.signupOpen() || offerOwner);
@@ -45,46 +53,47 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public Map<String, Object> register(@RequestBody Requests.Register body, HttpServletRequest request) {
+    public Map<String, Object> register(@RequestBody Requests.Register body, HttpServletRequest request,
+                                        HttpServletResponse response) {
         Accounts.Account account = accounts.register(
                 body.name(), body.email(), body.password(), body.code(), local(request));
-        signIn(request, account);
+        signIn(request, response, account);
         return Map.of("user", user(account));
     }
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@RequestBody Requests.Login body, HttpServletRequest request) {
+    public ResponseEntity<Map<String, Object>> login(@RequestBody Requests.Login body, HttpServletRequest request,
+                                                     HttpServletResponse response) {
         Accounts.Account account = accounts.login(body.email(), body.password()).orElse(null);
         if (account == null) {
             return ResponseEntity.status(401).body(Map.of("message", "That email or password is not right."));
         }
-        signIn(request, account);
+        signIn(request, response, account);
         return ResponseEntity.ok(Map.of("user", user(account)));
     }
 
     @PostMapping("/logout")
-    public Map<String, Boolean> logout(HttpServletRequest request) {
-        HttpSession session = request.getSession(false);
-        if (session != null) {
-            session.invalidate();
-        }
+    public Map<String, Boolean> logout(HttpServletRequest request, HttpServletResponse response) {
+        AccessFilter.setSession(request, response, "");
         return Map.of("ok", true);
     }
 
     @PostMapping("/password")
-    public Map<String, Boolean> password(@RequestBody Requests.PasswordChange body, HttpServletRequest request) {
+    public Map<String, Boolean> password(@RequestBody Requests.PasswordChange body, HttpServletRequest request,
+                                         HttpServletResponse response) {
         Accounts.Account updated = accounts.changePassword(
                 (String) request.getAttribute(AccessFilter.ACCOUNT), body.current(), body.next());
-        signIn(request, updated);
+        signIn(request, response, updated);
         return Map.of("ok", true);
     }
 
     @PostMapping("/account/delete")
-    public Map<String, Boolean> delete(@RequestBody Requests.DeleteAccount body, HttpServletRequest request) {
+    public Map<String, Boolean> delete(@RequestBody Requests.DeleteAccount body, HttpServletRequest request,
+                                       HttpServletResponse response) {
         String id = (String) request.getAttribute(AccessFilter.ACCOUNT);
         accounts.delete(id, body.password());
         workspaces.remove(id);
-        return logout(request);
+        return logout(request, response);
     }
 
     private static boolean local(HttpServletRequest request) {
@@ -92,11 +101,8 @@ public class AuthController {
                 request.getRemoteAddr(), request.getHeader("Host"), AccessFilter.forwarded(request));
     }
 
-    private static void signIn(HttpServletRequest request, Accounts.Account account) {
-        HttpSession session = request.getSession(true);
-        request.changeSessionId();
-        session.setAttribute(AccessFilter.SESSION_ID, account.id());
-        session.setAttribute(AccessFilter.SESSION_STAMP, account.stamp());
+    private void signIn(HttpServletRequest request, HttpServletResponse response, Accounts.Account account) {
+        AccessFilter.setSession(request, response, sessions.issue(account));
     }
 
     private static Map<String, Object> user(Accounts.Account account) {

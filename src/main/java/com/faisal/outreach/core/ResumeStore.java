@@ -2,7 +2,9 @@ package com.faisal.outreach.core;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
 
 /** Resumes held in memory, so a new version can be uploaded without a redeploy. */
 public final class ResumeStore {
@@ -11,7 +13,13 @@ public final class ResumeStore {
     public static final String BUNDLED = "bundled";
     public static final int MAX_BYTES = 5 * 1024 * 1024;
 
+    /** A resume without its content, which is saved separately because it never changes. */
+    record Ref(String id, String fileName, Instant uploadedAt) {
+    }
+
     private final Map<String, ResumeFile> resumes = new LinkedHashMap<>();
+    /** The one read from configuration at start, which every copy of the app already has. */
+    private ResumeFile bundled;
     private final Revision revision;
     private final Clock clock;
     private final int limit;
@@ -23,7 +31,26 @@ public final class ResumeStore {
     }
 
     synchronized void addBundled(String fileName, byte[] data) {
-        resumes.put(BUNDLED, new ResumeFile(BUNDLED, safeName(fileName), clock.instant(), checked(data)));
+        bundled = new ResumeFile(BUNDLED, safeName(fileName), clock.instant(), checked(data));
+        resumes.put(BUNDLED, bundled);
+    }
+
+    synchronized List<Ref> export() {
+        return resumes.values().stream().map(r -> new Ref(r.id(), r.fileName(), r.uploadedAt())).toList();
+    }
+
+    /** @param fetch returns the content of an uploaded resume this process has not seen yet */
+    synchronized void load(List<Ref> saved, Function<String, byte[]> fetch) {
+        Map<String, ResumeFile> next = new LinkedHashMap<>();
+        for (Ref ref : saved) {
+            ResumeFile have = BUNDLED.equals(ref.id()) ? bundled : resumes.get(ref.id());
+            byte[] data = have != null ? have.data() : BUNDLED.equals(ref.id()) ? null : fetch.apply(ref.id());
+            if (data != null) {
+                next.put(ref.id(), new ResumeFile(ref.id(), ref.fileName(), ref.uploadedAt(), data));
+            }
+        }
+        resumes.clear();
+        resumes.putAll(next);
     }
 
     synchronized ResumeFile add(String fileName, byte[] data) {
